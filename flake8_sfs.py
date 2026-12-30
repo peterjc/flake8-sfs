@@ -4,12 +4,32 @@ This is a plugin for the tool flake8 tool for checking Python source code.
 """
 
 import ast
+import keyword
+from string import Formatter
 
 from flake8 import utils as stdin_utils
 
 __version__ = "1.0.1"
 
 plugin_prefix = "SFS"
+
+
+def _has_named_fields(value):
+    """Recognise simple f-string candidates without evaluating expressions."""
+    found = False
+    try:
+        for _, field, _, conversion in Formatter().parse(value):
+            if field is None:  # Literal text, including escaped braces.
+                continue
+            if not field.isidentifier() or keyword.iskeyword(field):
+                return False
+            if conversion not in (None, "s", "r", "a"):
+                return False
+            found = True
+    except ValueError:
+        # Unmatched braces or a malformed replacement field.
+        return False
+    return found
 
 
 class StringFormatStyleChecker:
@@ -39,12 +59,27 @@ class StringFormatStyleChecker:
         format_method = set()
         str_format = set()
         f_strings = set()
+        literals = set()
+        templates = set()
 
         for node in ast.walk(tree):
             if isinstance(node, ast.JoinedStr):
-                # Might this be an f-string?
-                if True or any(isinstance(_, ast.FormattedValue) for _ in node.values):
-                    f_strings.add((node.lineno, node.col_offset))
+                f_strings.add((node.lineno, node.col_offset))
+                templates.update(node.values)
+            elif hasattr(ast, "TemplateStr") and isinstance(node, ast.TemplateStr):
+                templates.update(node.values)
+            elif isinstance(node, ast.Expr):
+                # Standalone strings, notably docstrings, are not interpolated.
+                templates.add(node.value)
+            elif isinstance(node, ast.Attribute) and node.attr in (
+                "format",
+                "format_map",
+            ):
+                # Include bound methods used as callbacks, not just calls.
+                templates.add(node.value)
+            elif isinstance(node, ast.Constant):
+                if isinstance(node.value, str) and "{" in node.value:
+                    literals.add(node)
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
                 # Percent operator - could be string formatting
                 if isinstance(node.left, ast.Constant):
@@ -59,21 +94,29 @@ class StringFormatStyleChecker:
             elif (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "format"
+                and node.func.attr in ("format", "format_map")
             ):
                 if isinstance(node.func.value, ast.Constant) and isinstance(
                     node.func.value.value, str
                 ):
-                    # String with a .format attribute...
-                    format_method.add((node.lineno, node.col_offset))
+                    if node.func.attr == "format":
+                        format_method.add((node.lineno, node.col_offset))
                 elif (
                     isinstance(node.func.value, ast.Name)
                     and node.func.value.id == "str"
+                    and node.args
                     and isinstance(node.args[0], ast.Constant)
                     and isinstance(node.args[0].value, str)
                 ):
-                    # str.format("...", ...)
-                    str_format.add((node.lineno, node.col_offset))
+                    templates.add(node.args[0])
+                    if node.func.attr == "format":
+                        str_format.add((node.lineno, node.col_offset))
+
+        missing_prefix = {
+            (node.lineno, node.col_offset)
+            for node in literals - templates
+            if _has_named_fields(node.value)
+        }
 
         # Avoid duplicate messages
         for msg_str, msg_values in (
@@ -82,6 +125,7 @@ class StringFormatStyleChecker:
             ("201 String literal formatting using format method.", format_method),
             ("202 String formatting with str.format('...', ...) directly.", str_format),
             ("301 String literal formatting using f-string.", f_strings),
+            ("302 Possible missing f-string prefix.", missing_prefix),
         ):
             for line, col in sorted(msg_values):
                 yield (line, col, plugin_prefix + msg_str, type(self))

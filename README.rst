@@ -96,7 +96,15 @@ Prefix ``SFS3`` - f-strings:
 Code   Description
 ------ -----------------------------------------------------------------------
 SFS301 String literal formatting using f-string.
+SFS302 Possible missing f-string prefix.
 ====== =======================================================================
+
+``SFS302`` flags plain strings with named fields, for example
+``print("Hello {name}!")``. It accepts conversions and format specifications
+such as ``{price:0.2f}``, but does not try to recognise arbitrary Python
+expressions. Escaped braces, docstrings and direct calls to ``format`` or
+``format_map`` are ignored. If a string is deliberately saved as a template
+for later use, add ``# noqa: SFS302`` on that line.
 
 You can use a partial code like ``SFS1`` in flake8 to ignore all the ``SFS1##``
 percent formatting codes.
@@ -113,7 +121,7 @@ ignore the ``SFS301`` violation.
 You might be maintaining a project which still supports Python 2, where you
 have a mix of percent and format method string formatting. Here tell flake8 to
 ignore the ``SFS1`` and ``SFS2`` prefixes, and complain only about f-strings
-which would be a syntax error on Python 2 (i.e. enforce only prefix ``SFS3``).
+which would be a syntax error on Python 2 (i.e. select only ``SFS301``).
 
 Alternatively, you might have a large legacy codebase with lots of the percent
 formatting - yet want to move any format methods to f-strings. Here you could

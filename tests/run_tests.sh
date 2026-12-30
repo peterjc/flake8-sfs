@@ -15,6 +15,8 @@ for code in SFS??? ; do
 done
 # echo "Positive tests passed (SFS errors reported as expected)."
 
+flake8 --select SFS302 templates.py SFS201 SFS202 SFS301
+
 echo "============"
 echo "Tests passed"
 echo "============"

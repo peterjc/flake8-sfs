@@ -196,6 +196,8 @@ Developers
 
 This plugin is on GitHub at https://github.com/peterjc/flake8-sfs
 
+AI/LLM authored or assisted contributions are not welcome.
+
 Developers may install the plugin from the git repository with optional build
 dependencies::
 
